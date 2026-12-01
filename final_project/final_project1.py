@@ -5,7 +5,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 
-# array([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
 office = np.arange(2,13)
 
 
@@ -38,8 +37,11 @@ true_readings = [
     "orange", "yellow", "green", "blue"
 ]
 
-beliefs = np.array([[1/11] * 11])  # uniform distribution vector indicating the initla belief of the robot's position
-history = [beliefs.sum(axis=0)]  #record of every probablity summed at position j
+# Uniform prior over all offices.
+beliefs = np.array([[1/11] * 11])
+
+# Retain each posterior for the next update and the heatmap.
+history = [beliefs.sum(axis=0)]
 
 color_index = {
     "blue": 0,
@@ -61,11 +63,11 @@ for step, (command, true_reading) in enumerate(
     n = len(office)
     prediction = np.zeros(n)
 
-    #prior update: update the prediction on each col given possible previous positions
+    # The circular motion model wraps between the first and last offices.
     for j in range (n):
         prediction[j] = forward * previous[(j - 1) % n] + stay * previous[j] + reverse * previous[(j + 1) % n]
 
-    #measurement update: given the true reading, update the likelihood of each color at each position
+    # Evaluate the observed-color likelihood at each mapped office.
     likelihood = np.zeros(n)
     
     for k in range(n):
@@ -73,11 +75,10 @@ for step, (command, true_reading) in enumerate(
 
         likelihood[k] = sensor_model[true_reading][color_index[color]]
 
-    #posterior update: combine the prediction and likelihood to get the posterior distribution
+    # Bayes update: posterior is proportional to prediction times likelihood.
     posterior = prediction * likelihood
     normalized_posterior = posterior / np.sum(posterior)
 
-    #add this back into history so we use x-1 for next iteration
     history.append(normalized_posterior)
 
     best_index = np.argmax(normalized_posterior)
@@ -97,8 +98,7 @@ for step, (command, true_reading) in enumerate(
  
 
 
-# Convert history into a matrix.
-# Rows = 11 offices, columns = 13 time steps.
+# Arrange offices by time step for the heatmap.
 heatmap = np.array(history).T
 
 fig, ax = plt.subplots(figsize=(10, 5))

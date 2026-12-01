@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 
-"""Get mean color (r, g, b) value and publish to /mean_img_rgb"""
-
 import rclpy
 from rclpy.node import Node
 
@@ -38,10 +36,9 @@ class CameraRGB(Node):
             self.get_logger().error(str(e))
             return
 
-        # Get mean RGB value of the top 200 rows
+        # Use the top 200 rows as the color-sensor ROI.
         color = np.mean(rgb_cv_img[:200], axis=(0, 1))
 
-        # Publish the color sensor reading
         color_msg = Float64MultiArray()
         color_msg.data = color.tolist()
 

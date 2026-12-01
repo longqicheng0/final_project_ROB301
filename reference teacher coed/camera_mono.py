@@ -36,18 +36,17 @@ class CameraMono(Node):
             self.get_logger().error(str(e))
             return
 
-        # Average each column (removing some rows)
-        # Result is a 640-length array
+        # Collapse the vertical ROI to one intensity per image column.
         x = np.mean(cv_img[100:300, :], axis=0)
 
-        # Efficient moving window filter
+        # Smooth the signal before selecting its brightest column.
         r = 5
         w = 2 * r + 1
 
         c = np.cumsum(np.insert(x, 0, 0))
         a = (c[w:] - c[:-w]) / w
 
-        # Add r because we removed r elements from each side
+        # Restore the offset removed by the centered window.
         idx = np.argmax(a) + r
 
         msg = UInt32()

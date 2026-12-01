@@ -11,7 +11,7 @@ class FinalProject(Node):
     def __init__(self):
         super().__init__('Final_Project')
 
-        # Calibrated RGB values
+        # Calibrated 8-bit RGB references.
         self.rgb_ref = {
             "orange": (246, 119, 93),
             "green":  (162, 171, 159),
@@ -21,7 +21,7 @@ class FinalProject(Node):
             "floor":  (160, 150, 140)
         }
 
-        # Proportional line-following settings
+        # Pixel setpoint, forward speed (m/s), and steering gain.
         self.line_center = 320
         self.linear_speed = 0.1
         self.k_p = 0.004
@@ -100,7 +100,6 @@ class FinalProject(Node):
     def classify_surface(self, r, g, b):
         rgb = (r, g, b)
 
-        # Find the closest RGB reference
         closest = min(
             self.rgb_ref,
             key=lambda c: sum(
@@ -115,6 +114,7 @@ class FinalProject(Node):
             for a, b in zip(rgb, self.rgb_ref[closest])
         )
 
+        # Reject samples outside the calibrated RGB neighborhood.
         if distance_sq > 25 ** 2:
             return "UNKNOWN"
 
@@ -133,7 +133,7 @@ class FinalProject(Node):
         if self.done:
             return
 
-        # Require 4 consistent readings
+        # Debounce surface changes with four consecutive readings.
         if detected == self.candidate:
             self.stable_count += 1
         else:
@@ -156,7 +156,7 @@ class FinalProject(Node):
 
         is_patch = detected == "OFFICE"
 
-        # Starting on an office does not count as a new entry.
+        # Count only PATH -> OFFICE transitions, not the starting patch.
         if (
             previous_surface == "PATH"
             and is_patch
