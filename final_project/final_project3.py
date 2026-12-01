@@ -10,6 +10,7 @@ from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import Float64MultiArray, UInt32
 
 
+
 # ============================================================
 # 1. CONFIGURATION — CHANGE THESE BEFORE RUNNING
 # ============================================================
@@ -18,21 +19,22 @@ from std_msgs.msg import Float64MultiArray, UInt32
 
 RGB_REFERENCES = {
     "orange": (246, 119, 93),
-    "green":  (162, 171, 159),
-    "yellow": (192, 163, 131),
-    "blue":   (179, 180, 178),
+    "green":  (185, 190, 180),
+    "yellow": (220, 200, 187),
+    "blue":   (170, 170, 170),
     "tape":   (150, 132, 142),
     "floor":  (160, 150, 140)
 }
 
-COLOR_THRESHOLD = 25
+COLOR_THRESHOLD = 50
 STABLE_READINGS = 4
+OFFICE_COLOR_STABLE_READINGS = 30
 
 
 # --- 1.2 Line Following ---
 
 LINE_CENTER = 320
-LINEAR_SPEED = 0.06
+LINEAR_SPEED = 0.04
 LINE_KP = 0.004
 
 
@@ -281,14 +283,7 @@ class FinalProject(Node):
         self.line_index = msg.data
 
     def rgb_callback(self, msg):
-        """
-        Process RGB measurements.
-
-        1. Classify surface and color.
-        2. Confirm stable measurements.
-        3. Detect valid PATH -> OFFICE transitions.
-        4. Handle initial observation separately.
-        """
+        """Process RGB measurements."""
 
         if len(msg.data) < 3:
             return
@@ -327,62 +322,57 @@ class FinalProject(Node):
         if self.stable_count < STABLE_READINGS:
             return
 
-        # Ignore repeated identical detections.
-        if detection == self.confirmed_detection:
+        # ----------------------------------------
+        # 3. Confirm surface for motion control
+        # ----------------------------------------
+
+        if detection != self.confirmed_detection:
+
+            self.confirmed_detection = detection
+            self.surface = detected
+
+            self.get_logger().info(
+                f'Surface: {detected}, '
+                f'color: {observed_color}'
+            )
+
+            if detected == "PATH":
+                self.ready_for_next_office = True
+
+        # ----------------------------------------
+        # 4. Confirm office color for localization
+        # ----------------------------------------
+
+        if detected != "OFFICE":
             return
 
-        self.confirmed_detection = detection
-        self.surface = detected
-
-        self.get_logger().info(
-            f'Surface: {detected}, '
-            f'color: {observed_color}'
-        )
+        if self.stable_count < OFFICE_COLOR_STABLE_READINGS:
+            return
 
         # ----------------------------------------
-        # 3. PATH detection
+        # 5. Perform Bayesian update
         # ----------------------------------------
 
-        if detected == "PATH":
+        if not self.initial_observation_done:
 
-            # A confirmed PATH allows the next office
-            # to trigger a new localization event.
-            self.ready_for_next_office = True
+            self.handle_initial_observation(
+                observed_color
+            )
 
-        # ----------------------------------------
-        # 4. OFFICE detection
-        # ----------------------------------------
+            self.ready_for_next_office = False
 
-        elif detected == "OFFICE":
+        elif self.ready_for_next_office:
 
-            if not self.initial_observation_done:
+            self.ready_for_next_office = False
 
-                # First confirmed office observation.
-                #
-                # It may be the starting patch, or the
-                # first patch encountered from the path.
-                #
-                # Measurement update only.
-                self.handle_initial_observation(
-                    observed_color
-                )
+            self.get_logger().info(
+                f'Confirmed Bayesian observation: {observed_color}, '
+                f'stable_count: {self.stable_count}'
+            )
 
-                # The current patch has been processed.
-                self.ready_for_next_office = False
-
-            elif self.ready_for_next_office:
-
-                # Valid transition to the next office.
-                self.ready_for_next_office = False
-
-                self.handle_office_entry(
-                    observed_color
-                )
-
-        # UNKNOWN:
-        # Preserve ready_for_next_office so that brief
-        # unknown readings do not cancel a valid
-        # office entry.
+            self.handle_office_entry(
+                observed_color
+            )
 
     # ========================================================
     # 6. SURFACE CLASSIFICATION
@@ -431,6 +421,18 @@ class FinalProject(Node):
 
         if distance_sq > COLOR_THRESHOLD ** 2:
             return "UNKNOWN"
+
+        # ----------------------------------------
+        # 2.1 Additional blue/green discrimination
+        # ----------------------------------------
+
+        if closest in ("blue", "green"):
+            if g > r and g > b:
+                closest = "green"
+            else:
+                closest = "blue"
+
+            self.predicted_color = closest.upper()
 
         # ----------------------------------------
         # 3. Determine surface
@@ -571,6 +573,9 @@ class FinalProject(Node):
             command.twist.angular.z = (
                 -LINE_KP * error
             )
+
+        elif self.surface == "UNKNOWN":
+            command.twist.linear.x = 0.02
 
         self.cmd_pub.publish(command)
 
